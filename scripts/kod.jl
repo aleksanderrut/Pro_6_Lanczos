@@ -173,63 +173,156 @@ function lanczos(A, q0, q1, beta1, m::Int)
     return T, Q[:, 1:max_iter], energie
 end
 
+# Ciepło właściwe z ED
+function Cv_ED(energie_ED, T, L)
+    # Wagi Boltzmanna
+    wagi = exp.(-(energie_ED .- minimum(energie_ED)) ./ T)
+    Z = sum(wagi)
+    # Wartości oczekiwane energii
+    E = sum(energie_ED .* wagi ./ Z)
+    E2 = sum(energie_ED.^2 .* wagi ./ Z)
+    Cv = (E2 - E^2) / (L * T^2)
+    return Cv
+end
+
+# Ciepło właściwe z Lanczosa - wskończonej temperturze
+function Cv_Lanczos(energie_Lanczos, wagi_Lanczos, T, L)
+    # Wagi Boltzmanna z uwzględnieniem wag Lanczosa
+    # dodatkoawy czynnik wagi_Lanczos jest wrzucony do tej funkcji z maina
+    wagi = wagi_Lanczos .* exp.(-(energie_Lanczos .- minimum(energie_Lanczos)) ./ T)
+    Z = sum(wagi)
+    # Wartości oczekiwane energii
+    E = sum(energie_Lanczos .* wagi ./ Z)
+    E2 = sum(energie_Lanczos.^2 .* wagi ./ Z)
+    Cv = (E2 - E^2) / (L * T^2)
+    return Cv
+end
+
 # ==================================================================================================
 function main()
+    # # zad 6.1 - jak działa Lancczos
+    # J = 1.0
+    # Delta = 0.0
+    # # mag = 0
+    # mag = :all
+    # PBC = false
+    # # Długość łancucha XXZ
+    # #L_values = [12]
+    # L_values = [6,7,8,9,10,11,12]
+    # # SPrawdazne wielkość macierzy po lanczosie - liczba kroków Lanczosa
+    # m_values = collect(2:100)
+    # #m_values = [2, 3, 4, 10]
+
+    # for L in L_values
+    #     println("L = ", L)
+    #     wyniki = zeros(Float64, length(m_values), 5)  # Macierz na wyniki porównania energii
+    #     widma_Lanczos = fill(NaN, maximum(m_values), length(m_values))
+
+    #     # Baza
+    #     baza_int, baza_bit, indeks_odwrotny = gen_baza_xxz(L; mag=mag)
+    #     save_data(hcat(1:length(baza_int), baza_int, baza_bit), "Baza_L$(L)_mag$(mag)")
+
+    #     # ED
+    #     H = gen_ham_xxz(L, J, Delta, PBC, baza_int, indeks_odwrotny)
+    #     println("Diagonalizacja H trwa...")
+    #     energie_ED = eigvals(Symmetric(H))
+    #     E0_ED = energie_ED[1]
+    #     save_data(energie_ED, "Energie_ED_L$(L)_Delta$(Delta)_J$(J)_mag$(mag)_PBC$(PBC)")
+
+    #     # LANCZOS
+    #     n = size(H, 1)
+    #     q0 = zeros(ComplexF64, n)
+    #     q1 = losuj_q1_gauss(n)
+    #     save_data(hcat(1:n, real.(q1), imag.(q1)), "q1_L$(L)_Delta$(Delta)_J$(J)_mag$(mag)_PBC$(PBC)")
+    #     beta1 = 0.0
+    #     # Pętla po liczbie iteracji Lanczosa
+    #     for (i, m) in enumerate(m_values)
+    #         println("m: ", m)
+    #         T, Q, energie = lanczos(H, q0, q1, beta1, m)
+    #         #save_data(Matrix(T), "T_Lanczos_L$(L)_Delta$(Delta)_J$(J)_mag$(mag)_PBC$(PBC)_m$(m)")
+    #         energie_Lanczos = eigvals(T)
+    #         widma_Lanczos[1:length(energie_Lanczos), i] = energie_Lanczos
+
+    #         # Zapis wyników porównania
+    #         wyniki[i, 1] = m
+    #         wyniki[i, 2] = size(T, 1)
+    #         wyniki[i, 3] = energie_ED[1]
+    #         wyniki[i, 4] = energie_Lanczos[1] 
+    #         wyniki[i, 5] = abs(energie_Lanczos[1] - energie_ED[1]) 
+    #         println("Roznica energii = ", wyniki[i, 5])
+    #     end
+    #     # Zapis widm Lanczosa
+    #     save_data(widma_Lanczos, "Energie_Lanczos_L$(L)_Delta$(Delta)_J$(J)_mag$(mag)_PBC$(PBC)")
+    #     # Zapis porównania ED z metodą Lanczosa
+    #     save_data(wyniki, "E0_porownanie_L$(L)_Delta$(Delta)_J$(J)_mag$(mag)_PBC$(PBC)")
+    # end
+
+
+    # # zad 6.2 - ciepło właściwe
     J = 1.0
     Delta = 0.0
     # mag = 0
     mag = :all
     PBC = false
     # Długość łancucha XXZ
-    #L_values = [12]
     L_values = [6,7,8,9,10,11,12]
-    # SPrawdazne wielkość macierzy po lanczosie - liczba kroków Lanczosa
-    m_values = collect(2:100)
-    #m_values = [2, 3, 4, 10]
+    # Parametry Lanczosa m - liczba korków Lanczos; R - ile stanów początkowych do liczenia Cv 
+    m = 10
+    R = 20
+    # Zakres temperatur
+    T_values = collect(0.05:0.01:3.0)
 
     for L in L_values
         println("L = ", L)
-        wyniki = zeros(Float64, length(m_values), 5)  # Macierz na wyniki porównania energii
-        widma_Lanczos = fill(NaN, maximum(m_values), length(m_values))
+        # tablice na wyniki
+        wyniki = zeros(Float64, length(T_values), 3)
+        #pomicne tablice
+        energie_Lanczos = Float64[]
+        wagi_Lanczos = Float64[]
 
         # Baza
         baza_int, baza_bit, indeks_odwrotny = gen_baza_xxz(L; mag=mag)
-        save_data(hcat(1:length(baza_int), baza_int, baza_bit), "Baza_L$(L)_mag$(mag)")
+        #save_data(hcat(1:length(baza_int), baza_int, baza_bit), "Baza_L$(L)_mag$(mag)")
 
         # ED
         H = gen_ham_xxz(L, J, Delta, PBC, baza_int, indeks_odwrotny)
         println("Diagonalizacja H trwa...")
         energie_ED = eigvals(Symmetric(H))
-        E0_ED = energie_ED[1]
-        save_data(energie_ED, "Energie_ED_L$(L)_Delta$(Delta)_J$(J)_mag$(mag)_PBC$(PBC)")
+        #save_data(energie_ED, "Energie_ED_L$(L)_Delta$(Delta)_J$(J)_mag$(mag)_PBC$(PBC)")
 
         # LANCZOS
         n = size(H, 1)
         q0 = zeros(ComplexF64, n)
-        q1 = losuj_q1_gauss(n)
-        save_data(hcat(1:n, real.(q1), imag.(q1)), "q1_L$(L)_Delta$(Delta)_J$(J)_mag$(mag)_PBC$(PBC)")
         beta1 = 0.0
-        # Pętla po liczbie iteracji Lanczosa
-        for (i, m) in enumerate(m_values)
-            println("m: ", m)
-            T, Q, energie = lanczos(H, q0, q1, beta1, m)
-            #save_data(Matrix(T), "T_Lanczos_L$(L)_Delta$(Delta)_J$(J)_mag$(mag)_PBC$(PBC)_m$(m)")
-            energie_Lanczos = eigvals(T)
-            widma_Lanczos[1:length(energie_Lanczos), i] = energie_Lanczos
+        # Pętla po realizacjach Lanczosa
+        for r in 1:R
+            q1 = losuj_q1_gauss(n)
+            save_data(hcat(1:n, real.(q1), imag.(q1)), "q1_L$(L)_Delta$(Delta)_J$(J)_mag$(mag)_PBC$(PBC)")
 
-            # Zapis wyników porównania
-            wyniki[i, 1] = m
-            wyniki[i, 2] = size(T, 1)
-            wyniki[i, 3] = energie_ED[1]
-            wyniki[i, 4] = energie_Lanczos[1] 
-            wyniki[i, 5] = abs(energie_Lanczos[1] - energie_ED[1]) 
-            println("Roznica energii = ", wyniki[i, 5])
+            T, Q, energie = lanczos(H, q0, q1, beta1, m)
+            diago_T = eigen(T)
+            energie_r = diago_T.values
+            wektory_r = diago_T.vectors
+
+            wagi_r = abs2.(wektory_r[1, :]) # Wagi Lanczosa, ten dodatkowy człon
+
+            append!(energie_Lanczos, energie_r)
+            append!(wagi_Lanczos, wagi_r)
         end
-        # Zapis widm Lanczosa
-        save_data(widma_Lanczos, "Energie_Lanczos_L$(L)_Delta$(Delta)_J$(J)_mag$(mag)_PBC$(PBC)")
-        # Zapis porównania ED z metodą Lanczosa
-        save_data(wyniki, "E0_porownanie_L$(L)_Delta$(Delta)_J$(J)_mag$(mag)_PBC$(PBC)")
+
+        # Liczenie Cv na dwa sposóby
+        for (i, temp) in enumerate(T_values)
+            cv_ED = Cv_ED(energie_ED, temp, L)
+            cv_Lanczos = Cv_Lanczos(energie_Lanczos, wagi_Lanczos, temp, L)
+            # Zapis wyników
+            wyniki[i, 1] = temp
+            wyniki[i, 2] = cv_Lanczos
+            wyniki[i, 3] = cv_ED
+        end
+        save_data(wyniki, "Cv_L$(L)_Delta$(Delta)_J$(J)_mag$(mag)_PBC$(PBC)_m$(m)_R$(R)")
     end
+
+
 end
 
 main()
